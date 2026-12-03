@@ -1,0 +1,143 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
+<title>Feierabend</title>
+<meta name="theme-color" content="#0e1116">
+<meta name="color-scheme" content="dark">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Feierabend">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<style>
+:root{--bg:#0e1116;--panel:#161b22;--key:#1f2630;--keyhi:#2a3340;--line:#2a313b;--ink:#e8edf2;--mute:#8f9aa6;--plus:#2fbf71;--minus:#ff5b5b;--acc:#ffb400}
+*{box-sizing:border-box;margin:0;-webkit-tap-highlight-color:transparent}
+[hidden]{display:none!important}
+html,body{height:100%;background:var(--bg);color:var(--ink);font:16px/1.4 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;overscroll-behavior:none;user-select:none;-webkit-user-select:none}
+.app{height:100%;max-width:480px;margin:0 auto;display:flex;flex-direction:column;gap:8px;padding:calc(env(safe-area-inset-top,0px) + 10px) max(14px,env(safe-area-inset-right,0px)) calc(env(safe-area-inset-bottom,0px) + 12px) max(14px,env(safe-area-inset-left,0px))}
+.disp{text-align:right;padding:4px 6px 0}
+.disp .l{color:var(--mute);font-size:15px}
+.disp .t{font-size:clamp(52px,min(17vw,9vh),84px);font-weight:800;line-height:1;letter-spacing:-.03em;color:var(--acc);font-variant-numeric:tabular-nums}
+.disp .s{font-size:17px;font-weight:600;min-height:24px}
+.pos{color:var(--plus)}.neg{color:var(--minus)}
+.note{background:var(--panel);border:1px solid var(--acc);border-radius:12px;padding:8px 12px;display:flex;gap:10px;align-items:center;justify-content:space-between;font-size:15px}
+.note button{background:none;border:0;color:var(--acc);font:inherit;font-weight:700;padding:6px}
+.rows{display:flex;flex-direction:column;gap:5px}
+.row{display:flex;justify-content:space-between;align-items:center;background:var(--panel);border:2px solid transparent;border-radius:12px;padding:0 14px;min-height:clamp(36px,5.2vh,46px);font-size:17px;flex-shrink:0;font-variant-numeric:tabular-nums}
+.row b{font-weight:600}
+.row.sel{border-color:var(--acc)}
+.row.off{opacity:.45}
+.row.today b{color:var(--acc)}
+.row span{font-weight:700}
+.keys{flex:1;display:grid;grid-template-columns:repeat(4,1fr);grid-auto-rows:1fr;gap:8px;min-height:200px;max-height:400px}
+.keys button{border:0;border-radius:16px;background:var(--key);color:var(--ink);font:600 26px system-ui,sans-serif;touch-action:manipulation}
+.keys button:active{background:var(--keyhi)}
+.keys .op{background:#2b2418;color:var(--acc)}
+.keys .ok{background:var(--acc);color:#141414;grid-row:span 2}
+.hint{color:var(--mute);font-size:13px;text-align:center;min-height:18px}
+</style>
+</head>
+<body>
+<div class="app">
+  <div class="disp">
+    <div class="l" id="lbl">Feierabend heute</div>
+    <div class="t" id="ende">--:--</div>
+    <div class="s" id="saldo"></div>
+  </div>
+  <div class="note" id="note" hidden><span>Neue Woche – Minuten auf 0 gesetzt.</span><button id="undo" type="button">Rückgängig</button></div>
+  <div class="rows" id="rows"></div>
+  <div class="hint" id="hint"></div>
+  <div class="keys" id="keys">
+    <button data-k="7">7</button><button data-k="8">8</button><button data-k="9">9</button><button class="op" data-k="C" aria-label="Löschen">C</button>
+    <button data-k="4">4</button><button data-k="5">5</button><button data-k="6">6</button><button class="op" data-k="B" aria-label="Zurück">⌫</button>
+    <button data-k="1">1</button><button data-k="2">2</button><button data-k="3">3</button><button class="ok" data-k="N" aria-label="Weiter">↵</button>
+    <button class="op" data-k="S" aria-label="Plus oder Minus">+/−</button><button data-k="0">0</button><button class="op" data-k=":" aria-label="Stunden">:</button>
+  </div>
+</div>
+<script>
+{
+const TAGE=['Mo','Di','Mi','Do','Fr'];
+const KEY='feierabend-v1';
+const q=new URLSearchParams(location.search);
+const now=q.get('datum')?new Date(q.get('datum')+'T12:00:00'):new Date();
+const wd=now.getDay(); // 0 So .. 6 Sa
+const heute=wd>=1&&wd<=5?wd-1:5; // 5 = Wochenende
+function wochenId(d){const t=new Date(Date.UTC(d.getFullYear(),d.getMonth(),d.getDate()));const n=t.getUTCDay()||7;t.setUTCDate(t.getUTCDate()+4-n);const y=new Date(Date.UTC(t.getUTCFullYear(),0,1));return t.getUTCFullYear()+'-'+Math.ceil(((t-y)/864e5+1)/7)}
+const woche=wochenId(now);
+let st;
+try{st=JSON.parse(localStorage.getItem(KEY))}catch(e){}
+if(!st||typeof st!=='object')st={woche,tage:['','','','',''],soll:''};
+let alt=null;
+if(st.woche!==woche){alt=st.tage;st.tage=['','','','',''];st.woche=woche;if(alt.some(v=>v))document.getElementById('note').hidden=false}
+const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(st))}catch(e){}};
+const $=id=>document.getElementById(id);
+// Felder: 'soll' oder Tagesindex
+const felder=[...TAGE.keys()].filter(i=>i<heute);
+if(heute<5)felder.push('soll');
+let sel=heute<5?(st.soll?(felder.find(i=>i!=='soll'&&!st.tage[i])??'soll'):'soll'):felder[0];
+let frisch=true; // nächste Ziffer ersetzt den Wert
+
+function minuten(s){ // "-1:17" | "23" | "" -> Zahl, NaN bei Fehler
+  if(!s||s==='-')return 0;
+  let m=s.match(/^(-?)(\d+):(\d{0,2})$/);
+  if(m){if(m[3].length===2&&+m[3]>59)return NaN;return (m[1]?-1:1)*(+m[2]*60+ +(m[3]||0))}
+  m=s.match(/^(-?)(\d+)$/);return m?(m[1]?-1:1)*+m[2]:NaN;
+}
+function uhr(s){ // "1431" -> Minuten seit 0 Uhr
+  if(!s)return NaN;const p=s.padStart(4,'0'),h=+p.slice(0,2),m=+p.slice(2);
+  return s.length>=3&&h<24&&m<60?h*60+m:NaN;
+}
+const zeigUhr=s=>{if(!s)return '--:--';const p=s.padStart(4,'0');return s.length<3?'--:'+p.slice(2):p.slice(0,2)+':'+p.slice(2)};
+const fmt=m=>{const a=Math.abs(m),z=m<0?'−':'+';return a>=60?z+Math.floor(a/60)+':'+String(a%60).padStart(2,'0')+' h':z+a+' min'};
+const clock=m=>{m=((m%1440)+1440)%1440;return String(Math.floor(m/60)).padStart(2,'0')+':'+String(m%60).padStart(2,'0')};
+
+function render(){
+  let sum=0,fehler=false;
+  const rows=TAGE.map((t,i)=>{
+    if(i<heute){const v=minuten(st.tage[i]);if(isNaN(v))fehler=true;else sum+=v;
+      const txt=st.tage[i]===''?'0 min':isNaN(v)?'?':v===0?'0 min':fmt(v);
+      return `<div class="row${sel===i?' sel':''}" data-f="${i}"><b>${t}</b><span class="${v>0?'pos':v<0?'neg':''}">${txt}</span></div>`}
+    if(i===heute)return `<div class="row today${sel==='soll'?' sel':''}" data-f="soll"><b>${t} · reguläres Ende</b><span>${zeigUhr(st.soll)}</span></div>`;
+    return `<div class="row off"><b>${t}</b><span>offen</span></div>`;
+  });
+  $('rows').innerHTML=rows.join('');
+  const s=$('saldo');s.className='s '+(sum>0?'pos':sum<0?'neg':'');
+  if(fehler){s.textContent='Eingabe prüfen';s.className='s neg'}
+  else s.textContent=sum===0?'Saldo 0 – regulär gehen':sum>0?fmt(sum).slice(1)+' im Plus – früher gehen':fmt(sum).slice(1)+' im Minus – länger bleiben';
+  if(heute===5){$('lbl').textContent='Wochenende – Saldo der Woche';$('ende').textContent=fehler?'?':sum===0?'0':fmt(sum).replace(' h','').replace(' min','');}
+  else{const u=uhr(st.soll);$('ende').textContent=fehler||isNaN(u)?'--:--':clock(u-sum);$('lbl').textContent=heute===4?'Feierabend heute – Woche geht auf 0':'Feierabend heute'}
+  $('hint').textContent=sel==='soll'?'Reguläres Ende eintippen, z. B. 1431':sel===undefined?'':'Minuten tippen, z. B. 23 oder 1:17 · +/− für Minus';
+}
+
+function taste(k){
+  if(sel===undefined)return;
+  if(k==='N'){const i=felder.indexOf(sel);sel=felder[(i+1)%felder.length];frisch=true;render();return}
+  if(sel==='soll'){
+    let v=frisch?'':st.soll;
+    if(/\d/.test(k)){if(v.length<4)v+=k}else if(k==='B')v=v.slice(0,-1);else if(k==='C')v='';else return;
+    st.soll=v;
+  }else{
+    let v=st.tage[sel];if(frisch&&/[\d:]/.test(k))v=v.startsWith('-')?'-':'';
+    const neg=v.startsWith('-');let b=neg?v.slice(1):v;
+    if(/\d/.test(k)){const m=b.match(/:(\d*)$/);if((m&&m[1].length<2)||(!m&&b.length<4))b+=k}
+    else if(k===':'){if(b&&!b.includes(':'))b+=':'}
+    else if(k==='S'){v=neg?b:'-'+b;st.tage[sel]=v;frisch=false;save();render();return}
+    else if(k==='B')b=b.slice(0,-1);else if(k==='C'){b=''}
+    st.tage[sel]=(neg&&k!=='C'?'-':'')+b;
+  }
+  frisch=false;save();render();
+}
+$('keys').addEventListener('click',e=>{const b=e.target.closest('button');if(b)taste(b.dataset.k)});
+$('rows').addEventListener('click',e=>{const r=e.target.closest('[data-f]');if(!r)return;sel=r.dataset.f==='soll'?'soll':+r.dataset.f;frisch=true;render()});
+document.addEventListener('keydown',e=>{const m={Enter:'N',Backspace:'B',Escape:'C','-':'S','+':'S',':':':'};const k=/^\d$/.test(e.key)?e.key:m[e.key];if(k){e.preventDefault();taste(k)}});
+$('undo').addEventListener('click',()=>{if(alt){st.tage=alt;save()}$('note').hidden=true;render()});
+save();render();
+if('serviceWorker' in navigator&&location.protocol==='https:')navigator.serviceWorker.register('sw.js').catch(()=>{});
+}
+</script>
+</body>
+</html>
