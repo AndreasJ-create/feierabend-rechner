@@ -19,6 +19,18 @@ const ok = (c, m) => { console.log((c ? 'OK   ' : 'FEHL ') + m); if (!c) fails++
 
   // Beispiel aus der Anfrage: Do, Soll 14:31, Mo +23, Di -44, Mi +1:17 -> 13:35
   await p.goto(base + '?datum=2026-12-03');
+  ok(await p.isVisible('#ov'), 'Anleitung öffnet sich beim ersten Start');
+  await p.screenshot({ path: path.join(root, 'test/anleitung.png') });
+  await p.click('#ovok');
+  ok(await p.isHidden('#ov'), 'Anleitung schließt mit "Los geht\'s"');
+  await p.reload();
+  ok(await p.isVisible('#ov'), 'Ohne Häkchen erscheint sie wieder');
+  await p.check('#nie'); await p.click('#ovok');
+  await p.reload();
+  ok(await p.isHidden('#ov'), 'Mit Häkchen bleibt sie weg');
+  await p.click('#help');
+  ok(await p.isVisible('#ov') && await p.isChecked('#nie'), '?-Knopf öffnet sie wieder');
+  await p.click('#ovok');
   await tap(['1','4','3','1','N','2','3','N','4','4','S','N','1',':','1','7']);
   ok(await ende() === '13:35', 'Beispiel ergibt 13:35 (ist ' + await ende() + ')');
   ok((await p.textContent('#saldo')).includes('56 min im Plus'), 'Saldo +56 min');
@@ -48,6 +60,7 @@ const ok = (c, m) => { console.log((c ? 'OK   ' : 'FEHL ') + m); if (!c) fails++
   // Freitag & Wochenende
   await ctx.clearCookies(); await p.evaluate(() => localStorage.clear());
   await p.goto(base + '?datum=2026-12-11');
+  await p.click('#ovok');
   await tap(['1','4','0','0','N','1','0','N','1','0','S','N','N','5']);
   ok(await ende() === '13:55', 'Freitag: 14:00 - 5 min = 13:55 (ist ' + await ende() + ')');
   await p.goto(base + '?datum=2026-12-12');
