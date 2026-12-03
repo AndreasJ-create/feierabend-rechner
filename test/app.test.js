@@ -15,56 +15,90 @@ const ok = (c, m) => { console.log((c ? 'OK   ' : 'FEHL ') + m); if (!c) fails++
   const p = await ctx.newPage();
   const errs = []; p.on('pageerror', e => errs.push(e.message));
   const tap = async keys => { for (const k of keys) await p.click(`[data-k="${k}"]`); };
+  const feld = async (f, keys) => { await p.click(`[data-f="${f}"]`); await tap(keys); };
   const ende = () => p.textContent('#ende');
+  const txt = s => p.textContent(s);
+  const fit = () => p.evaluate(() => document.documentElement.scrollHeight <= innerHeight + 1);
+  const neuStart = (extra) => p.evaluate((x) => {
+    localStorage.clear();
+    localStorage.setItem('feierabend-anleitung-aus', '1');
+    if (x) localStorage.setItem('feierabend-v1', x);
+  }, extra || null);
 
-  // Beispiel aus der Anfrage: Do, Soll 14:31, Mo +23, Di -44, Mi +1:17 -> 13:35
+  // --- Anleitung ---
   await p.goto(base + '?datum=2026-12-03');
   ok(await p.isVisible('#ov'), 'Anleitung öffnet sich beim ersten Start');
   await p.screenshot({ path: path.join(root, 'test/anleitung.png') });
   await p.click('#ovok');
-  ok(await p.isHidden('#ov'), 'Anleitung schließt mit "Los geht\'s"');
   await p.reload();
   ok(await p.isVisible('#ov'), 'Ohne Häkchen erscheint sie wieder');
-  await p.check('#nie'); await p.click('#ovok');
-  await p.reload();
+  await p.check('#nie'); await p.click('#ovok'); await p.reload();
   ok(await p.isHidden('#ov'), 'Mit Häkchen bleibt sie weg');
   await p.click('#help');
   ok(await p.isVisible('#ov') && await p.isChecked('#nie'), '?-Knopf öffnet sie wieder');
   await p.click('#ovok');
-  await tap(['1','4','3','1','N','2','3','N','4','4','S','N','1',':','1','7']);
-  ok(await ende() === '13:35', 'Beispiel ergibt 13:35 (ist ' + await ende() + ')');
-  ok((await p.textContent('#saldo')).includes('56 min im Plus'), 'Saldo +56 min');
-  await p.screenshot({ path: path.join(root, 'test/screenshot.png') });
-  ok(await p.isHidden('#note'), 'Kein Neue-Woche-Hinweis beim ersten Start');
-  ok(await p.evaluate(() => document.documentElement.scrollHeight <= innerHeight + 1), 'Passt ohne Scrollen auf den Bildschirm');
 
-  // Speicher bleibt nach Neuladen erhalten
+  // --- 1 Woche: Beispiel aus der Anfrage ---
+  ok(await p.isHidden('#note'), 'Kein Neuer-Zeitraum-Hinweis beim ersten Start');
+  await feld('soll', ['1', '4', '3', '1']);
+  await feld(0, ['2', '3']); await feld(1, ['4', '4', 'S']); await feld(2, ['1', ':', '1', '7']);
+  ok(await ende() === '13:35', 'Beispiel ergibt 13:35 (ist ' + await ende() + ')');
+  ok((await txt('#saldo')).includes('56 min im Plus'), 'Saldo +56 min');
+  await p.screenshot({ path: path.join(root, 'test/screenshot.png') });
+  ok(await fit(), '1 Woche passt ohne Scrollen');
   await p.reload();
   ok(await ende() === '13:35', 'Werte nach Neuladen noch da');
 
-  // Ins Minus: Mo-Wert auf -2:00 -> 14:31 + 2:00 - (-44+77) ... = 14:31 - (-120-44+77) = 15:58
-  await p.click('[data-f="0"]'); await tap(['2',':','0','0','S']);
-  ok(await ende() === '15:58', 'Minus-Saldo verschiebt nach hinten (ist ' + await ende() + ')');
+  // Vorplanen: Fr -2:00 -> heute 2 h mehr ausgleichen: 14:31 + 1:04 = 15:35
+  await feld(4, ['2', ':', '0', '0', 'S']);
+  ok(await ende() === '15:35', 'Fr −2:00 vorgeplant ergibt 15:35 (ist ' + await ende() + ')');
+  ok((await txt('#saldo')).includes('geplant −2:00 h'), 'Plan wird im Saldo genannt');
 
-  // Ungültige Minuten (1:75) -> Fehlerhinweis
-  await p.click('[data-f="0"]'); await tap(['1',':','7','5']);
-  ok((await p.textContent('#saldo')) === 'Eingabe prüfen', 'Ungültige Eingabe wird erkannt');
-  await tap(['C']);
+  // Ungültige Eingabe
+  await feld(0, ['1', ':', '7', '5']);
+  ok((await txt('#saldo')) === 'Eingabe prüfen', 'Ungültige Eingabe wird erkannt');
+  await tap(['C', '2', '3']);
 
-  // Nächste Woche: Werte geleert, Rückgängig holt sie zurück
+  // --- auf 2 Wochen umstellen (diese Woche = Woche 1) ---
+  await p.click('#gear'); await p.click('#zr [data-v="2"]'); await p.click('#ww [data-v="1"]'); await p.click('#setok');
+  ok((await p.$$('.col')).length === 2, '2 Wochen: zwei Spalten');
+  ok(await ende() === '15:35', '2 Wochen: Werte übernommen, 15:35 (ist ' + await ende() + ')');
+  const v = await txt('#vert');
+  ok(v.includes('6 Tage') && v.includes('14:42'), 'Verteilt auf 6 Tage: heute 14:42 (ist ' + v + ')');
+  await p.screenshot({ path: path.join(root, 'test/zwei-wochen.png') });
+  ok(await fit(), '2 Wochen passen ohne Scrollen');
+
+  // Nächster Montag = Woche 2: Daten bleiben, Fr-Plan zählt als erledigt
   await p.goto(base + '?datum=2026-12-07');
-  ok(!(await p.isHidden('#note')), 'Hinweis "Neue Woche" erscheint');
-  await p.click('#undo');
-  ok((await p.$$('[data-f]')).length === 1, 'Montag: nur Feld fürs reguläre Ende');
+  ok(await p.isHidden('#note'), 'Woche 2: kein neuer Zeitraum');
+  await feld('soll', ['1', '4', '0', '0']);
+  // Saldo: 56 + Do 0 + Fr -120 = -64 -> 14:00 + 1:04 = 15:04
+  ok(await ende() === '15:04', 'Woche 2 Mo: 15:04 (ist ' + await ende() + ')');
+  ok((await txt('.ch.now')).startsWith('Woche 2'), 'Woche 2 ist markiert');
 
-  // Freitag & Wochenende
-  await ctx.clearCookies(); await p.evaluate(() => localStorage.clear());
+  // Freitag Woche 2 ist der letzte Tag
   await p.goto(base + '?datum=2026-12-11');
-  await p.click('#ovok');
-  await tap(['1','4','0','0','N','1','0','N','1','0','S','N','N','5']);
-  ok(await ende() === '13:55', 'Freitag: 14:00 - 5 min = 13:55 (ist ' + await ende() + ')');
+  ok((await txt('#lbl')).includes('2 Wochen gehen auf 0'), 'Letzter Tag der 2 Wochen erkannt');
+
+  // Danach neuer Zeitraum
+  await p.goto(base + '?datum=2026-12-14');
+  ok(!(await p.isHidden('#note')), 'Neuer Zeitraum: Hinweis erscheint');
+  ok((await txt('.ch.now')).startsWith('Woche 1'), 'Neuer Zeitraum beginnt mit Woche 1');
+  await p.click('#undo');
+  ok(await p.isHidden('#note'), 'Rückgängig schließt Hinweis');
+
+  // --- 1 Woche, Freitag & Wochenende ---
+  await neuStart();
+  await p.goto(base + '?datum=2026-12-11');
+  await feld('soll', ['1', '4', '0', '0']); await feld(0, ['1', '0']); await feld(1, ['1', '0', 'S']); await feld(3, ['5']);
+  ok(await ende() === '13:55', 'Freitag: 14:00 − 5 min = 13:55 (ist ' + await ende() + ')');
   await p.goto(base + '?datum=2026-12-12');
-  ok((await p.textContent('#lbl')).startsWith('Wochenende'), 'Wochenende wird erkannt');
+  ok((await txt('#lbl')).startsWith('Zeitraum vorbei'), 'Wochenende am Ende erkannt');
+
+  // Übernahme aus Version 1
+  await neuStart(JSON.stringify({ woche: '2026-49', tage: ['23', '-44', '1:17', '', ''], soll: '1431' }));
+  await p.goto(base + '?datum=2026-12-03');
+  ok(await ende() === '13:35', 'Daten aus alter Version übernommen (ist ' + await ende() + ')');
 
   ok(errs.length === 0, 'Keine Skriptfehler ' + errs.join(' | '));
   await b.close(); srv.close();
