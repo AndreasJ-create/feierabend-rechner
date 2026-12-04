@@ -74,6 +74,7 @@ button{font-family:inherit}
 .seg{display:grid;grid-template-columns:1fr 1fr;gap:6px}
 .seg button{min-height:48px;border-radius:12px;border:2px solid var(--line);background:var(--bg);color:var(--ink);font-size:16px;font-weight:600}
 .seg button[aria-pressed=true]{border-color:var(--acc);color:var(--acc);background:var(--accbg)}
+.seg.s3{grid-template-columns:repeat(3,1fr)}
 .dlg p.sm{font-size:13px;color:var(--mute);margin-top:6px}
 </style>
 </head>
@@ -112,10 +113,10 @@ button{font-family:inherit}
       <li>Ins <b>gelbe Feld</b> kommt dein reguläres Ende von heute, z. B. <span class="k">1</span><span class="k">4</span><span class="k">3</span><span class="k">1</span> für 14:31.</li>
       <li>Bei <b>vergangenen Tagen</b> dein Plus oder Minus eintragen: <span class="k">2</span><span class="k">3</span> = 23 Min., <span class="k">1</span><span class="k">:</span><span class="k">1</span><span class="k">7</span> = 1 Std. 17 Min. Minus? Zusätzlich <span class="k">+/−</span>.</li>
       <li><b>Kommende Tage</b> (gestrichelt) kannst du vorplanen, z. B. <span class="k">2</span><span class="k">:</span><span class="k">0</span><span class="k">0</span><span class="k">+/−</span>, wenn du dort 2 Std. früher gehst.</li>
-      <li>Oben steht groß, <b>wann du heute gehen kannst</b>, damit alles auf 0 aufgeht. Darunter: wie es verteilt auf die restlichen Tage aussieht.</li>
+      <li>Oben steht groß, <b>wann du heute gehen kannst</b>, damit alles auf 0 aufgeht. Darunter: wann du mit einem <b>6-Stunden-Tag</b> gehen kannst (ohne Mittagspause) und wie es verteilt auf die restlichen Tage aussieht.</li>
     </ol>
     <div class="inst" id="inst"><b>Als App aufs Handy:</b> iPhone: Safari → Teilen (□↑) → „Zum Home-Bildschirm“. Android: Menü ⋮ → „App installieren“.</div>
-    <p class="inst">Über das Zahnrad stellst du ein, ob du auf 1 oder 2 Wochen ausgleichen musst. Deine Zahlen bleiben nur auf diesem Handy.</p>
+    <p class="inst">Über das Zahnrad stellst du deine Sollzeit pro Tag ein und ob du auf 1 oder 2 Wochen ausgleichen musst. Deine Zahlen bleiben nur auf diesem Handy.</p>
     <label class="cb"><input type="checkbox" id="nie"> Nicht erneut anzeigen</label>
     <button class="go" id="ovok" type="button">Los geht's</button>
   </div>
@@ -126,6 +127,9 @@ button{font-family:inherit}
     <h2 id="sett">Einstellungen</h2>
     <h3>Auf 0 kommen innerhalb von</h3>
     <div class="seg" id="zr"><button type="button" data-v="1">1 Woche</button><button type="button" data-v="2">2 Wochen</button></div>
+    <h3>Sollzeit pro Tag (ohne Pause)</h3>
+    <div class="seg s3" id="tg"><button type="button" data-v="420">7:00</button><button type="button" data-v="450">7:30</button><button type="button" data-v="480">8:00</button></div>
+    <p class="sm">Arbeitest du an einem Tag höchstens 6 Std., fällt die 30-Min.-Pause weg. Das rechnet die App selbst.</p>
     <div id="wwrap">
       <h3>Diese Woche ist</h3>
       <div class="seg" id="ww"><button type="button" data-v="1">Woche 1</button><button type="button" data-v="2">Woche 2</button></div>
@@ -234,11 +238,19 @@ function render(){
   }else{
     const letzter=heute===N-1;
     $('lbl').textContent=letzter?(st.zr===2?'Feierabend heute – 2 Wochen gehen auf 0':'Feierabend heute – Woche geht auf 0'):'Feierabend heute';
-    $('ende').textContent=fehler||isNaN(u)?'--:--':clock(u-need);
-    if(!fehler&&!isNaN(u)&&need&&frei>1){const p=Math.round(need/frei);$('vert').innerHTML=`Oder verteilt auf ${frei} Tage: heute <b>${clock(u-p)}</b> (${fmt(p).slice(1)} ${p<0?'länger':'früher'})`}
-    else if(!fehler&&!isNaN(u)&&plan&&!need)$('vert').textContent='Passt genau zu deinem Plan.';
+    // Pause: Bei höchstens 6 Std. Arbeit fällt die (im regulären Ende enthaltene) 30-Min.-Pause weg
+    const T=st.tag||450,P=30,ohneP=n=>T-n<=360?P:0;
+    $('ende').textContent=fehler||isNaN(u)?'--:--':clock(u-need-ohneP(need));
+    const z=[];
+    if(!fehler&&!isNaN(u)){
+      if(ohneP(need))z.push('Unter 6 Std. Arbeit: <b>ohne Mittagspause</b> gerechnet');
+      else{const r=need-(T-360);z.push(`6-Std.-Tag ohne Pause: <b>${clock(u-(T-360)-P)}</b> (${r===0?'geht genau auf':'danach '+fmt(r)})`)}
+      if(need&&frei>1){const p=Math.round(need/frei);z.push(`Verteilt auf ${frei} Tage: heute <b>${clock(u-p-ohneP(p))}</b> (${fmt(p).slice(1)} ${p<0?'länger':'früher'})`)}
+      else if(plan&&!need)z.push('Passt genau zu deinem Plan.');
+    }
+    $('vert').innerHTML=z.join('<br>');
   }
-  $('hint').textContent=sel==='soll'?'Reguläres Ende eintippen, z. B. 1431':typeof sel!=='number'?'':sel<heute?`${TG[sel%5]}: Plus/Minus eintippen, z. B. 23 oder 1:17`:`${TG[sel%5]} vorplanen: z. B. 2:00 und +/−, wenn du früher gehst`;
+  $('hint').textContent=sel==='soll'?'Reguläres Ende eintippen, z. B. 1431':typeof sel!=='number'?'':sel<heute?`${TG[sel%5]}: Plus/Minus eintippen, z. B. 23 oder 1:17`:`${TG[sel%5]} vorplanen: z. B. 6-Std.-Tag = ${fmt(360-(st.tag||450)).replace(/ (h|min)$/,'')} (Zahl, dann +/−)`;
 }
 
 function taste(k){
@@ -268,9 +280,10 @@ document.addEventListener('keydown',e=>{if(offen())return;const m={Enter:'N',Bac
 $('undo').addEventListener('click',()=>{if(alt){st.ist=alt.ist;st.plan=alt.plan}$('note').hidden=true;save();render()});
 
 // Einstellungen
-let zrNeu,wNeu;
-const segs=()=>{[...$('zr').children].forEach(b=>b.setAttribute('aria-pressed',+b.dataset.v===zrNeu));[...$('ww').children].forEach(b=>b.setAttribute('aria-pressed',+b.dataset.v===wNeu));$('wwrap').hidden=zrNeu!==2};
-$('gear').addEventListener('click',()=>{zrNeu=st.zr;wNeu=wIdx+1;segs();$('set').hidden=false});
+let zrNeu,wNeu,tagNeu;
+const segs=()=>{[...$('tg').children].forEach(b=>b.setAttribute('aria-pressed',+b.dataset.v===tagNeu));[...$('zr').children].forEach(b=>b.setAttribute('aria-pressed',+b.dataset.v===zrNeu));[...$('ww').children].forEach(b=>b.setAttribute('aria-pressed',+b.dataset.v===wNeu));$('wwrap').hidden=zrNeu!==2};
+$('gear').addEventListener('click',()=>{zrNeu=st.zr;wNeu=wIdx+1;tagNeu=st.tag||450;segs();$('set').hidden=false});
+$('tg').addEventListener('click',e=>{const b=e.target.closest('button');if(b){tagNeu=+b.dataset.v;segs()}});
 $('zr').addEventListener('click',e=>{const b=e.target.closest('button');if(b){zrNeu=+b.dataset.v;segs()}});
 $('ww').addEventListener('click',e=>{const b=e.target.closest('button');if(b){wNeu=+b.dataset.v;segs()}});
 $('setok').addEventListener('click',()=>{
@@ -282,6 +295,7 @@ $('setok').addEventListener('click',()=>{
     st.zr=zrNeu;st.anker=iso(plusTage(mo,-7*neuW));st.ist=ist;st.plan=plan;
     zeitraum();st.periode=pid();sel=undefined;baueFelder();save();
   }
+  st.tag=tagNeu;save();
   $('set').hidden=true;render();
 });
 

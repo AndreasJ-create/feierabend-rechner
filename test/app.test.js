@@ -49,6 +49,16 @@ const ok = (c, m) => { console.log((c ? 'OK   ' : 'FEHL ') + m); if (!c) fails++
   await p.reload();
   ok(await ende() === '13:35', 'Werte nach Neuladen noch da');
 
+  // 6-Stunden-Tag (Soll 7:30): 14:31 - 1:30 - 0:30 Pause = 12:31, danach -34 min
+  let v6 = await txt('#vert');
+  ok(v6.includes('6-Std.-Tag ohne Pause: 12:31') && v6.includes('danach −34 min'), '6-Std.-Tag: 12:31, danach −34 min (ist ' + v6 + ')');
+  // Viel Plus -> unter 6 Std. Arbeit -> Pause fällt automatisch weg: Saldo 56-23+100=133 -> 14:31-2:13-0:30 = 11:48
+  await feld(0, ['1', ':', '4', '0']);
+  ok(await ende() === '11:48', 'Unter 6 Std.: ohne Pause 11:48 (ist ' + await ende() + ')');
+  ok((await txt('#vert')).includes('ohne Mittagspause'), 'Hinweis "ohne Mittagspause"');
+  await feld(0, ['2', '3']);
+  ok(await ende() === '13:35', 'Zurück auf +23: wieder 13:35');
+
   // Vorplanen: Fr -2:00 -> heute 2 h mehr ausgleichen: 14:31 + 1:04 = 15:35
   await feld(4, ['2', ':', '0', '0', 'S']);
   ok(await ende() === '15:35', 'Fr −2:00 vorgeplant ergibt 15:35 (ist ' + await ende() + ')');
@@ -99,6 +109,20 @@ const ok = (c, m) => { console.log((c ? 'OK   ' : 'FEHL ') + m); if (!c) fails++
   await neuStart(JSON.stringify({ woche: '2026-49', tage: ['23', '-44', '1:17', '', ''], soll: '1431' }));
   await p.goto(base + '?datum=2026-12-03');
   ok(await ende() === '13:35', 'Daten aus alter Version übernommen (ist ' + await ende() + ')');
+
+  // Kollegin mit 7:00 Sollzeit: 6-Std.-Tag = 14:31 - 1:00 - 0:30 = 13:01, danach -4 min
+  await neuStart();
+  await p.goto(base + '?datum=2026-12-03');
+  await p.click('#gear'); await p.click('#tg [data-v="420"]'); await p.click('#setok');
+  await feld('soll', ['1', '4', '3', '1']);
+  await feld(0, ['2', '3']); await feld(1, ['4', '4', 'S']); await feld(2, ['1', ':', '1', '7']);
+  ok(await ende() === '13:35', '7:00 Soll: Feierabend 13:35 (ist ' + await ende() + ')');
+  v6 = await txt('#vert');
+  ok(v6.includes('6-Std.-Tag ohne Pause: 13:01') && v6.includes('danach −4 min'), '7:00 Soll: 6-Std.-Tag 13:01 (ist ' + v6 + ')');
+  await p.reload();
+  await p.click('#gear');
+  ok(await p.getAttribute('#tg [data-v="420"]', 'aria-pressed') === 'true', 'Sollzeit 7:00 bleibt gespeichert');
+  await p.click('#setok');
 
   ok(errs.length === 0, 'Keine Skriptfehler ' + errs.join(' | '));
   await b.close(); srv.close();
